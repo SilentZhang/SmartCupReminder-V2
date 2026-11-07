@@ -6,7 +6,45 @@
 #define CPY_BUFF_MAX 1024 * 32
 uint8_t copy_buff[CPY_BUFF_MAX] __attribute__((aligned(32))) = {0};
 
-// ¶¨Òåtag½á¹¹
+static lime_boot_progress_cb_t boot_progress_cb = NULL;
+
+void lime_boot_set_progress_cb(lime_boot_progress_cb_t cb)
+{
+	boot_progress_cb = cb;
+}
+
+static void lime_boot_report(uint8_t stage, uint32_t done, uint32_t total)
+{
+	if(boot_progress_cb != NULL)
+		boot_progress_cb(stage, done, total);
+}
+
+/* program buffer to flash, use word program first for speed */
+static HAL_StatusTypeDef lime_flash_program_buf(uint32_t dst_address, const uint8_t *buf, uint32_t len)
+{
+	uint32_t i = 0;
+
+	for(; i + 4 <= len; i += 4)
+	{
+		uint32_t word = (uint32_t)buf[i]
+					  | ((uint32_t)buf[i + 1] << 8)
+					  | ((uint32_t)buf[i + 2] << 16)
+					  | ((uint32_t)buf[i + 3] << 24);
+
+		if(HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, dst_address + i, word) != HAL_OK)
+			return HAL_ERROR;
+	}
+
+	for(; i < len; i++)
+	{
+		if(HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, dst_address + i, buf[i]) != HAL_OK)
+			return HAL_ERROR;
+	}
+
+	return HAL_OK;
+}
+
+// å®šä¹‰tagç»“æ„
 typedef struct 
 { 
 	 char head[12]; 
@@ -21,7 +59,7 @@ typedef struct
 #define TAG_OFFSET 0x400
 #define TAG_SIZE sizeof(lime_boot_tag_t)
 
-// CRC32¼ÆËãº¯Êı
+// CRC32è®¡ç®—å‡½æ•°
 uint32_t calc_crc32(const uint8_t *buf, uint32_t size)
 {
 	uint32_t crc = 0xFFFFFFFF;
@@ -41,16 +79,16 @@ uint32_t calc_crc32(const uint8_t *buf, uint32_t size)
 	return crc ^ 0xFFFFFFFF;
 }
 
-// ·Ö¿éCRC32¼ÆËãº¯Êı
+// åˆ†å—CRC32è®¡ç®—å‡½æ•°
 uint32_t calc_crc32_chunk(uint32_t crc, const uint8_t *buf, uint32_t size)
 {
 	uint32_t i, j;
 	
-	// Èç¹ûÊÇµÚÒ»´Îµ÷ÓÃ£¬³õÊ¼»¯CRCÖµ
+	// å¦‚æœæ˜¯ç¬¬ä¸€æ¬¡è°ƒç”¨ï¼Œåˆå§‹åŒ–CRCå€¼
 	if (crc == 0) {
 		crc = 0xFFFFFFFF;
 	} else {
-		// ÒÑ¾­½øĞĞ¹ı¼ÆËã£¬ĞèÒª½«½á¹û×ª»»»ØÖĞ¼ä×´Ì¬
+		// å·²ç»è¿›è¡Œè¿‡è®¡ç®—ï¼Œéœ€è¦å°†ç»“æœè½¬æ¢å›ä¸­é—´çŠ¶æ€
 		crc ^= 0xFFFFFFFF;
 	}
 	
@@ -65,7 +103,7 @@ uint32_t calc_crc32_chunk(uint32_t crc, const uint8_t *buf, uint32_t size)
 		}
 	}
 	
-	// ·µ»Ø×îÖÕ×´Ì¬£¬¹©ÏÂ´Îµ÷ÓÃÊ¹ÓÃ
+	// è¿”å›æœ€ç»ˆçŠ¶æ€ï¼Œä¾›ä¸‹æ¬¡è°ƒç”¨ä½¿ç”¨
 	return crc ^ 0xFFFFFFFF;
 }
 
@@ -118,7 +156,7 @@ void printBufAdv(uint8_t* buf, uint32_t length, uint32_t showAddr)
 	}
 }
 
-FIL fsrc = {0};							// ÎÄ¼ş¶ÔÏó
+FIL fsrc = {0};							// æ–‡ä»¶å¯¹è±¡
 HAL_StatusTypeDef lime_copy_app(void)
 {
 	DEBUG_LOG("%s()\n", __FUNCTION__);
@@ -133,19 +171,41 @@ HAL_StatusTypeDef lime_copy_app(void)
 	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGSERR);
 	
 	/* erase sector */
+	/* erase sector one by one, so progress can be updated between sectors.
+	 * flash erase is blocking and code runs from flash, so the ui can not be
+	 * refreshed during one sector erase, but can between sectors. */
 	FLASH_EraseInitTypeDef EraseInitStruct = {0};
-    EraseInitStruct.TypeErase = FLASH_TYPEERASE_SECTORS;    //Ò³²Á³ı
-    EraseInitStruct.Banks = FLASH_BANK_1;					//Ö»ÓĞ1¸öbank
-	EraseInitStruct.Sector = FLASH_SECTOR_4;				//
-    EraseInitStruct.NbSectors = 8;    						//Number of sectors to be erased.
+    EraseInitStruct.TypeErase = FLASH_TYPEERASE_SECTORS;    //é¡µæ“¦é™¤
+    EraseInitStruct.Banks = FLASH_BANK_1;					//åªæœ‰1ä¸ªbank
     EraseInitStruct.VoltageRange = FLASH_VOLTAGE_RANGE_3;   //Device operating range: 2.7V to 3.6V
-    uint32_t PageError = 0;            						//¼ÇÂ¼²Á³ı³ö´íÊ±µÄÆğÊ¼µØÖ·
 	DEBUG_LOG("start erase\n");
-    if(HAL_FLASHEx_Erase(&EraseInitStruct, &PageError)!=HAL_OK)
-    {
-        DEBUG_LOG("Flash Erase Fail,ErrorStartAddress:%#x\r\n", PageError);
-        return HAL_ERROR;
-    }
+	
+	/* sector 4 is 64KB, sector 5~11 is 128KB */
+	const uint32_t erase_sector_start = FLASH_SECTOR_4;
+	const uint32_t erase_sector_num = 8;
+	uint32_t erase_total_kb = 0;
+	uint32_t erase_done_kb = 0;
+	
+	for(uint32_t i = 0; i < erase_sector_num; i++)
+		erase_total_kb += (i == 0) ? 64 : 128;
+	
+	lime_boot_report(LIME_BOOT_STAGE_ERASE, 0, erase_total_kb);
+	
+	for(uint32_t i = 0; i < erase_sector_num; i++)
+	{
+		uint32_t PageError = 0;            					//è®°å½•æ“¦é™¤å‡ºé”™æ—¶çš„èµ·å§‹åœ°å€
+		
+		EraseInitStruct.Sector = erase_sector_start + i;
+		EraseInitStruct.NbSectors = 1;
+		if(HAL_FLASHEx_Erase(&EraseInitStruct, &PageError)!=HAL_OK)
+		{
+			DEBUG_LOG("Flash Erase Fail,ErrorStartAddress:%#x\r\n", PageError);
+			return HAL_ERROR;
+		}
+		
+		erase_done_kb += (i == 0) ? 64 : 128;
+		lime_boot_report(LIME_BOOT_STAGE_ERASE, erase_done_kb, erase_total_kb);
+	}
 	DEBUG_LOG("Erase Success\n");
 	
 	/* open update.bin */
@@ -164,6 +224,8 @@ HAL_StatusTypeDef lime_copy_app(void)
 	uint8_t *src_address = (uint8_t*)copy_buff;
 	int32_t readded_bytes = 0;
 	uint32_t total_bytes = 0;
+	uint32_t total_size = (uint32_t)f_size(&fsrc);
+	lime_boot_report(LIME_BOOT_STAGE_WRITE, 0, total_size);
 	do
 	{
 		fr = f_read(&fsrc, copy_buff, CPY_BUFF_MAX, &br);
@@ -176,21 +238,19 @@ HAL_StatusTypeDef lime_copy_app(void)
 		}
 		
 		/* write firmware to flash */
-		for(uint32_t i = 0; i < br; i++)
+		if(lime_flash_program_buf(dst_address, copy_buff, br) != HAL_OK)
 		{
-			if(HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, ((uint32_t)dst_address) + i, copy_buff[i]) != HAL_OK)
-			{
-				DEBUG_LOG("Flash Write Fail\n");
-				f_close(&fsrc);
-				HAL_FLASH_Lock();
-				
-				return HAL_ERROR;
-			}
+			DEBUG_LOG("Flash Write Fail\n");
+			f_close(&fsrc);
+			HAL_FLASH_Lock();
+			
+			return HAL_ERROR;
 		}
 		
 		dst_address += br;
 		total_bytes += br;
 		DEBUG_LOG("Written %d kbytes\r\n", total_bytes / 1024);
+		lime_boot_report(LIME_BOOT_STAGE_WRITE, total_bytes, total_size);
 		
 	}while(br != 0);
 	
@@ -223,6 +283,8 @@ HAL_StatusTypeDef lime_confirm_flash_app(uint32_t address)
 	uint8_t *src_address = (uint8_t*)copy_buff;
 	int32_t readded_bytes = 0;
 	uint32_t total_bytes = 0;
+	uint32_t total_size = (uint32_t)f_size(&fsrc);
+	lime_boot_report(LIME_BOOT_STAGE_VERIFY_FLASH, 0, total_size);
 	do
 	{
 		fr = f_read(&fsrc, copy_buff, CPY_BUFF_MAX, &br);
@@ -248,6 +310,7 @@ HAL_StatusTypeDef lime_confirm_flash_app(uint32_t address)
 		dst_address += br;
 		total_bytes += br;
 		DEBUG_LOG("Confirmed %d kbytes, pass\r\n", total_bytes / 1024);
+		lime_boot_report(LIME_BOOT_STAGE_VERIFY_FLASH, total_bytes, total_size);
 		
 	}while(br != 0);
 	
@@ -268,7 +331,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 	uint32_t crc = 0;
 	lime_boot_tag_t tag;
 	
-	/* ´ò¿ªupdate.binÎÄ¼ş */
+	/* æ‰“å¼€update.binæ–‡ä»¶ */
 	fr = f_open(&fsrc, "D:/update.bin", FA_OPEN_EXISTING | FA_READ);
 	if(fr != FR_OK)
 	{
@@ -277,7 +340,10 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 	}
 	DEBUG_LOG("Open File Success\n");
 	
-	/* ¶ÁÈ¡tagĞÅÏ¢ */
+	uint32_t total_size = (uint32_t)f_size(&fsrc);
+	lime_boot_report(LIME_BOOT_STAGE_VERIFY_FATFS, 0, total_size);
+	
+	/* è¯»å–tagä¿¡æ¯ */
 	fr = f_lseek(&fsrc, TAG_OFFSET);
 	if(fr != FR_OK)
 	{
@@ -294,7 +360,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 		return HAL_ERROR;
 	}
 	
-	/* Ğ£ÑétagÍ· */
+	/* æ ¡éªŒtagå¤´ */
 	if(memcmp(tag.head, LIME_BOOT_TAG_HEAD, 12))
 	{
 		DEBUG_LOG("Tag head error\r\n");
@@ -303,7 +369,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 	}
 	DEBUG_LOG("Tag head ok\r\n");
 	
-	/* Ğ£ÑétagÎ² */
+	/* æ ¡éªŒtagå°¾ */
 	if(memcmp(tag.end, LIME_BOOT_TAG_END, 4))
 	{
 		DEBUG_LOG("Tag end error\r\n");
@@ -312,7 +378,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 	}
 	DEBUG_LOG("Tag end ok\r\n");
 	
-	/* Ğ£Ñétag crc */
+	/* æ ¡éªŒtag crc */
 	uint32_t tag_crc = calc_crc32((uint8_t *)&tag, offsetof(lime_boot_tag_t, tag_crc));
 	if(tag_crc != tag.tag_crc)
 	{
@@ -322,7 +388,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 	}
 	DEBUG_LOG("Tag crc ok\r\n");
 	
-	/* ÖØÖÃÎÄ¼şÖ¸Õëµ½ÎÄ¼ş¿ªÍ· */
+	/* é‡ç½®æ–‡ä»¶æŒ‡é’ˆåˆ°æ–‡ä»¶å¼€å¤´ */
 	fr = f_lseek(&fsrc, 0);
 	if(fr != FR_OK)
 	{
@@ -331,7 +397,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 		return HAL_ERROR;
 	}
 	
-	/* ·Ö¿é¶ÁÈ¡¹Ì¼ş²¢¼ÆËãCRC */
+	/* åˆ†å—è¯»å–å›ºä»¶å¹¶è®¡ç®—CRC */
 	current_offset = 0;
 	crc = 0;
 	
@@ -351,26 +417,26 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 			break;
 		}
 		
-		/* ¼ì²éµ±Ç°¿éÊÇ·ñ°üº¬tag */
+		/* æ£€æŸ¥å½“å‰å—æ˜¯å¦åŒ…å«tag */
 		if (current_offset <= TAG_OFFSET && current_offset + br > TAG_OFFSET)
 		{
-			/* ¼ÆËãtag¿ªÊ¼ºÍ½áÊøÔÚµ±Ç°»º³åÖĞµÄÎ»ÖÃ */
+			/* è®¡ç®—tagå¼€å§‹å’Œç»“æŸåœ¨å½“å‰ç¼“å†²ä¸­çš„ä½ç½® */
 			uint32_t tag_start_in_buf = TAG_OFFSET - current_offset;
 			uint32_t tag_end_in_buf = tag_start_in_buf + TAG_SIZE;
 			
-			/* È·±£tag_end_in_buf²»³¬¹ı»º³åÇø´óĞ¡ */
+			/* ç¡®ä¿tag_end_in_bufä¸è¶…è¿‡ç¼“å†²åŒºå¤§å° */
 			if (tag_end_in_buf > br)
 			{
 				tag_end_in_buf = br;
 			}
 			
-			/* ¼ÆËãtagÖ®Ç°µÄÊı¾İ */
+			/* è®¡ç®—tagä¹‹å‰çš„æ•°æ® */
 			if (tag_start_in_buf > 0)
 			{
 				crc = calc_crc32_chunk(crc, copy_buff, tag_start_in_buf);
 			}
 			
-			/* Ìø¹ıtag£¬Ö±½Ó¼ÆËãtagÖ®ºóµÄÊı¾İ */
+			/* è·³è¿‡tagï¼Œç›´æ¥è®¡ç®—tagä¹‹åçš„æ•°æ® */
 			if (tag_end_in_buf < br)
 			{
 				crc = calc_crc32_chunk(crc, copy_buff + tag_end_in_buf, br - tag_end_in_buf);
@@ -378,16 +444,17 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 		}
 		else
 		{
-			/* Õû¸ö¿é¶¼ÔÚtagÖ®Íâ£¬Ö±½Ó¼ÆËã */
+			/* æ•´ä¸ªå—éƒ½åœ¨tagä¹‹å¤–ï¼Œç›´æ¥è®¡ç®— */
 			crc = calc_crc32_chunk(crc, copy_buff, br);
 		}
 		
 		current_offset += br;
 		DEBUG_LOG("Processed %d kbytes\r\n", current_offset / 1024);
+		lime_boot_report(LIME_BOOT_STAGE_VERIFY_FATFS, current_offset, total_size);
 		
 	}while(br != 0);
 	
-	/* Ğ£Ñéapp crc */
+	/* æ ¡éªŒapp crc */
 	if(crc != tag.app_crc)
 	{
 		DEBUG_LOG("App crc error, cal:0x%08x, saved:0x%08x\r\n", crc, tag.app_crc);
@@ -396,7 +463,7 @@ HAL_StatusTypeDef lime_confirm_fatfs_app(void)
 	}
 	DEBUG_LOG("App crc ok\r\n");
 	
-	/* Ğ£Ñéapp³¤¶È */
+	/* æ ¡éªŒappé•¿åº¦ */
 	if(current_offset != tag.app_len)
 	{
 		DEBUG_LOG("App length error, cal:%d, saved:%d\r\n", current_offset, tag.app_len);
@@ -420,30 +487,30 @@ HAL_StatusTypeDef lime_del_fatfs_app(void)
 	return HAL_OK;
 }
 
-// ¼ì²é¹Ì¼şÊÇ·ñÒÑÇ©Ãû
+// æ£€æŸ¥å›ºä»¶æ˜¯å¦å·²ç­¾å
 #define APP_START_ADDRESS 0x08010000
 uint8_t lime_is_app_signed(void)
 {
 	DEBUG_LOG("%s()\n", __FUNCTION__);
 	
-	// ¶ÁÈ¡tagĞÅÏ¢
+	// è¯»å–tagä¿¡æ¯
 	lime_boot_tag_t *tag = (lime_boot_tag_t *)(APP_START_ADDRESS + TAG_OFFSET);
 	
-	// ¼ì²étagÍ·
+	// æ£€æŸ¥tagå¤´
 	if(memcmp(tag->head, LIME_BOOT_TAG_HEAD, 12))
 	{
 		DEBUG_LOG("Tag head error\r\n");
 		return 0;
 	}
 	
-	// ¼ì²étagÎ²
+	// æ£€æŸ¥tagå°¾
 	if(memcmp(tag->end, LIME_BOOT_TAG_END, 4))
 	{
 		DEBUG_LOG("Tag end error\r\n");
 		return 0;
 	}
 	
-	// ¼ì²éversionÊÇ·ñÎª³õÊ¼Öµ
+	// æ£€æŸ¥versionæ˜¯å¦ä¸ºåˆå§‹å€¼
 	if(tag->version == 0xffffffff && tag->app_len == 0xffffffff && 
 	   tag->app_crc == 0xffffffff && tag->tag_crc == 0xffffffff)
 	{
@@ -454,12 +521,12 @@ uint8_t lime_is_app_signed(void)
 	return 1;
 }
 
-// ÑéÖ¤FlashÖĞµÄ¹Ì¼şÊÇ·ñºÏ·¨
+// éªŒè¯Flashä¸­çš„å›ºä»¶æ˜¯å¦åˆæ³•
 HAL_StatusTypeDef lime_confirm_flash_signature(void)
 {
 	DEBUG_LOG("%s()\n", __FUNCTION__);
 	
-	// ¼ì²é¹Ì¼şÊÇ·ñÒÑÇ©Ãû
+	// æ£€æŸ¥å›ºä»¶æ˜¯å¦å·²ç­¾å
 	switch(lime_is_app_signed())
 	{
 		/* head or tail err */
@@ -476,10 +543,10 @@ HAL_StatusTypeDef lime_confirm_flash_signature(void)
 			return HAL_OK;
 	}
 	
-	// ¶ÁÈ¡tagĞÅÏ¢
+	// è¯»å–tagä¿¡æ¯
 	lime_boot_tag_t *tag = (lime_boot_tag_t *)(APP_START_ADDRESS + TAG_OFFSET);
 	
-	// Ğ£Ñétag crc
+	// æ ¡éªŒtag crc
 	uint32_t tag_crc = calc_crc32((uint8_t *)tag, offsetof(lime_boot_tag_t, tag_crc));
 	if(tag_crc != tag->tag_crc)
 	{
@@ -488,41 +555,41 @@ HAL_StatusTypeDef lime_confirm_flash_signature(void)
 	}
 	DEBUG_LOG("Tag crc ok\r\n");
 	
-	// ¼ÆËãapp crc£¨Ìø¹ıtag£©
+	// è®¡ç®—app crcï¼ˆè·³è¿‡tagï¼‰
 	uint32_t crc = 0;
 	uint32_t current_offset = 0;
 	uint8_t *app_start = (uint8_t *)APP_START_ADDRESS;
 	
-	// ·Ö¿é¼ÆËãCRC
+	// åˆ†å—è®¡ç®—CRC
 	while(current_offset < tag->app_len)
 	{
-		// ¼ÆËãµ±Ç°¿éµÄ´óĞ¡
+		// è®¡ç®—å½“å‰å—çš„å¤§å°
 		uint32_t chunk_size = CPY_BUFF_MAX;
 		if(current_offset + chunk_size > tag->app_len)
 		{
 			chunk_size = tag->app_len - current_offset;
 		}
 		
-		// ¼ì²éµ±Ç°¿éÊÇ·ñ°üº¬tag
+		// æ£€æŸ¥å½“å‰å—æ˜¯å¦åŒ…å«tag
 		if (current_offset <= TAG_OFFSET && current_offset + chunk_size > TAG_OFFSET)
 		{
-			// ¼ÆËãtag¿ªÊ¼ºÍ½áÊøÔÚµ±Ç°¿éÖĞµÄÎ»ÖÃ
+			// è®¡ç®—tagå¼€å§‹å’Œç»“æŸåœ¨å½“å‰å—ä¸­çš„ä½ç½®
 			uint32_t tag_start_in_chunk = TAG_OFFSET - current_offset;
 			uint32_t tag_end_in_chunk = tag_start_in_chunk + TAG_SIZE;
 			
-			// È·±£tag_end_in_chunk²»³¬¹ıµ±Ç°¿é´óĞ¡
+			// ç¡®ä¿tag_end_in_chunkä¸è¶…è¿‡å½“å‰å—å¤§å°
 			if (tag_end_in_chunk > chunk_size)
 			{
 				tag_end_in_chunk = chunk_size;
 			}
 			
-			// ¼ÆËãtagÖ®Ç°µÄÊı¾İ
+			// è®¡ç®—tagä¹‹å‰çš„æ•°æ®
 			if (tag_start_in_chunk > 0)
 			{
 				crc = calc_crc32_chunk(crc, app_start + current_offset, tag_start_in_chunk);
 			}
 			
-			// Ìø¹ıtag£¬Ö±½Ó¼ÆËãtagÖ®ºóµÄÊı¾İ
+			// è·³è¿‡tagï¼Œç›´æ¥è®¡ç®—tagä¹‹åçš„æ•°æ®
 			if (tag_end_in_chunk < chunk_size)
 			{
 				crc = calc_crc32_chunk(crc, app_start + current_offset + tag_end_in_chunk, chunk_size - tag_end_in_chunk);
@@ -530,7 +597,7 @@ HAL_StatusTypeDef lime_confirm_flash_signature(void)
 		}
 		else
 		{
-			// Õû¸ö¿é¶¼ÔÚtagÖ®Íâ£¬Ö±½Ó¼ÆËã
+			// æ•´ä¸ªå—éƒ½åœ¨tagä¹‹å¤–ï¼Œç›´æ¥è®¡ç®—
 			crc = calc_crc32_chunk(crc, app_start + current_offset, chunk_size);
 		}
 		
@@ -538,7 +605,7 @@ HAL_StatusTypeDef lime_confirm_flash_signature(void)
 		DEBUG_LOG("Processed %d kbytes\r\n", current_offset / 1024);
 	}
 	
-	// Ğ£Ñéapp crc
+	// æ ¡éªŒapp crc
 	if(crc != tag->app_crc)
 	{
 		DEBUG_LOG("App crc error, cal:0x%08x, saved:0x%08x\r\n", crc, tag->app_crc);

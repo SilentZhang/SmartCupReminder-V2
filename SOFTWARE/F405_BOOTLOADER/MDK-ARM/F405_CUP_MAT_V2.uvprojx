@@ -1569,6 +1569,11 @@
               <FileType>1</FileType>
               <FilePath>..\Bootloader\lime_bootloader.c</FilePath>
             </File>
+            <File>
+              <FileName>lime_boot_ui.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Bootloader\lime_boot_ui.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

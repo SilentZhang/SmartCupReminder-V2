@@ -36,6 +36,7 @@
 #include "FatFsSelfTest.h"
 #include "stm_system_io.h"
 #include "lime_bootloader.h"
+#include "lime_boot_ui.h"
 #include "stm_system_io.h"
 /* USER CODE END Includes */
 
@@ -63,6 +64,8 @@
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
+
+static void boot_update_progress_cb(uint8_t stage, uint32_t done, uint32_t total);
 
 /* USER CODE END PFP */
 
@@ -167,9 +170,16 @@ int main(void)
 	{
 		DEBUG_LOG(">>>FatFs has new app\n");
 		
+		/* show firmware update progress on lcd */
+		boot_ui_init();
+		lime_boot_set_progress_cb(boot_update_progress_cb);
+		
 		if(lime_confirm_fatfs_app() != HAL_OK)
 		{
 			DEBUG_LOG(">>>Confirm FatFs New App Failed\n");
+			
+			boot_ui_result(0);
+			HAL_Delay(1500);
 			
 			goto run_app;
 		}
@@ -185,6 +195,9 @@ int main(void)
 		{
 			DEBUG_LOG(">>>Copy failed\n");
 			
+			boot_ui_result(0);
+			HAL_Delay(1500);
+			
 			goto errend;
 		}
 		DEBUG_LOG(">>>Copy New App Success\n");
@@ -193,6 +206,9 @@ int main(void)
 		if(lime_confirm_flash_app(0x08010000) != HAL_OK)
 		{
 			DEBUG_LOG(">>>Confirm FatFs New App Failed\n");
+			
+			boot_ui_result(0);
+			HAL_Delay(1500);
 			
 			goto errend;
 		}
@@ -204,6 +220,10 @@ int main(void)
 			DEBUG_LOG(">>>Del update.bin Failed\n");
 		}
 		DEBUG_LOG(">>>Del update.bin Success\n");
+		
+		/* update finish */
+		boot_ui_result(1);
+		HAL_Delay(800);
 	}
 	break;
 	
@@ -321,7 +341,44 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
+static void boot_update_progress_cb(uint8_t stage, uint32_t done, uint32_t total)
+{
+	uint32_t percent = 0;
 
+	switch(stage)
+	{
+		case LIME_BOOT_STAGE_VERIFY_FATFS:
+			boot_ui_stage("CHECKING...");
+			if(total > 0)
+				percent = done * 10 / total;
+			break;
+		
+		case LIME_BOOT_STAGE_ERASE:
+			boot_ui_stage("ERASING...");
+			if(total > 0)
+				percent = 10 + done * 10 / total;
+			else
+				percent = 10;
+			break;
+		
+		case LIME_BOOT_STAGE_WRITE:
+			boot_ui_stage("WRITING...");
+			if(total > 0)
+				percent = 20 + done * 70 / total;
+			break;
+		
+		case LIME_BOOT_STAGE_VERIFY_FLASH:
+			boot_ui_stage("VERIFYING...");
+			if(total > 0)
+				percent = 90 + done * 10 / total;
+			break;
+		
+		default:
+			break;
+	}
+
+	boot_ui_percent((uint8_t)percent);
+}
 
 /* USER CODE END 4 */
 
