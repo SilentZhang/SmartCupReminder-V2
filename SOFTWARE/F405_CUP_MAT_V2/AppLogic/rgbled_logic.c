@@ -9,6 +9,14 @@
 
 rgbled_t rgbled = {0};
 
+/* 倒计时结束提醒：忽略当前 LED 设置，强制红灯闪烁 */
+#define RGBLED_ALERT_BLINK_MS       250
+#define RGBLED_ALERT_BRIGHTNESS     48
+
+static bool rgbled_alert_enable = false;
+static bool rgbled_alert_on = false;
+static uint32_t rgbled_alert_last_toggle = 0;
+
 static void rgbled_rainbow_calculate(uint16_t angle, rgbled_unit_t *light_unit);
 static void rgbled_candle_calculate(uint16_t angle, rgbled_unit_t *light_unit);
 static void rgbled_starnight_calculate(uint16_t angle, rgbled_unit_t *light_unit);
@@ -27,11 +35,41 @@ void rgbled_set_night_mode(bool night_mode)
 {
 	rgbled.glob_night_mode = night_mode;
 }
+void rgbled_set_alert(bool enable)
+{
+    if(enable == rgbled_alert_enable)
+    {
+        return;
+    }
+
+    rgbled_alert_enable = enable;
+    rgbled_alert_on = enable;   /* 开启时立即点亮，避免等待一个闪烁周期 */
+    rgbled_alert_last_toggle = HAL_GetTick();
+}
 void rgbled_run_handler(void)
 {
 	uint8_t brightness = rgbled.glob_brightness;
 	uint32_t angle_add_gap_ms = 40;
 	
+    /* 倒计时结束提醒：无视 LED 开关/模式/亮度设置，强制红灯闪烁 */
+    if(rgbled_alert_enable)
+    {
+        if(HAL_GetTick() - rgbled_alert_last_toggle >= RGBLED_ALERT_BLINK_MS)
+        {
+            rgbled_alert_last_toggle = HAL_GetTick();
+            rgbled_alert_on = !rgbled_alert_on;
+        }
+
+        uint8_t value = rgbled_alert_on ? RGBLED_ALERT_BRIGHTNESS : 0;
+        for(uint8_t i = 0; i < 4; i++)
+        {
+            WS2812_SetRGB(i, value, 0, 0);
+        }
+        WS2812_Commit();
+
+        return;
+    }
+
     /* mode change */
     if(rgbled.last_mode!= rgbled.now_mode)
     {

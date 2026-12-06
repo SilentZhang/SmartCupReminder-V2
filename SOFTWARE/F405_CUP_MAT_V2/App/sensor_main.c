@@ -303,12 +303,14 @@ static void cup_scan_handle(void)
 		LimeHAL_SettingInfo_PlayMusicByIndex(2);
 		LimeRtc_SetSoftAlarm(timeout_second);
 		is_timeout = false;
+		rgbled_set_alert(false);
 	}
 	
 	/* cup senser is released */
 	if(!is_cup_deteched && is_cup_deteched_last)
 	{
 		LimeHAL_SettingInfo_PlayMusicByIndex(4);
+		rgbled_set_alert(false);   /* 拿起杯子，停止提醒闪烁 */
 	}
 	is_cup_deteched_last = is_cup_deteched;
 	
@@ -332,6 +334,7 @@ static void cup_scan_handle(void)
 			{
 				is_timeout = true;
 				LimeHAL_SettingInfo_PlayMusicByIndex(3);
+				rgbled_set_alert(true);   /* 时间到：无视LED设置，开始闪烁，直到拿起杯子 */
 			}
 		}
 	}
