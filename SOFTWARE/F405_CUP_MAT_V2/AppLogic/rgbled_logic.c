@@ -30,7 +30,7 @@ void rgbled_set_night_mode(bool night_mode)
 void rgbled_run_handler(void)
 {
 	uint8_t brightness = rgbled.glob_brightness;
-	uint32_t angle_add_gap_ms = 10;
+	uint32_t angle_add_gap_ms = 40;
 	
     /* mode change */
     if(rgbled.last_mode!= rgbled.now_mode)
@@ -62,7 +62,7 @@ void rgbled_run_handler(void)
             rgbled_rainbow_calculate((now_angle + 20) % 360, &rgbled.led_unit[2]);
             rgbled_rainbow_calculate((now_angle + 30) % 360, &rgbled.led_unit[3]);
 			
-			angle_add_gap_ms = 10;
+			angle_add_gap_ms = 40;
 
             break;
         }
@@ -76,7 +76,7 @@ void rgbled_run_handler(void)
                 rgbled_candle_calculate(now_angle, &rgbled.led_unit[i]);
             }
 			
-			angle_add_gap_ms = 200;
+			angle_add_gap_ms = 500;
             
             break;
         }
@@ -90,7 +90,7 @@ void rgbled_run_handler(void)
             rgbled_starnight_calculate((now_angle + 180) % 360, &rgbled.led_unit[2]);
             rgbled_starnight_calculate((now_angle + 270) % 360, &rgbled.led_unit[3]);
 			
-			angle_add_gap_ms = 20;
+			angle_add_gap_ms = 60;
 
             break;
         }
@@ -104,7 +104,7 @@ void rgbled_run_handler(void)
                 rgbled_white_calculate(now_angle, &rgbled.led_unit[i]);
             }
 			
-			angle_add_gap_ms = 200;
+			angle_add_gap_ms = 500;
             
             break;
         }
