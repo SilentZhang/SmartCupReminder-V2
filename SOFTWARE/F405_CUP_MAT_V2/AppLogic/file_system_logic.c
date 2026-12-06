@@ -3,6 +3,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static FATFS fs_flash = {0};
 
@@ -48,19 +49,19 @@ FRESULT Lime_file_system_get_free(char *pdrv, uint32_t *total, uint32_t *free)
     uint8_t res;
     uint32_t fre_clust = 0, fre_sect = 0, tot_sect = 0;
     
-    /* µÃµ½´ÅÅÌÐÅÏ¢¼°¿ÕÏÐ´ØÊýÁ¿ */
+    /* å¾—åˆ°ç£ç›˜ä¿¡æ¯åŠç©ºé—²ç°‡æ•°é‡ */
     res = (uint32_t)f_getfree((const TCHAR *)pdrv, (DWORD *)&fre_clust, &fs1);
 
     if (res == 0)
     {
-        tot_sect = (fs1->n_fatent - 2) * fs1->csize;    /* µÃµ½×ÜÉÈÇøÊý */
-        fre_sect = fre_clust * fs1->csize;              /* µÃµ½¿ÕÏÐÉÈÇøÊý */
-#if FF_MAX_SS!=512  /* ÉÈÇø´óÐ¡²»ÊÇ512×Ö½Ú,Ôò×ª»»Îª512×Ö½Ú */
+        tot_sect = (fs1->n_fatent - 2) * fs1->csize;    /* å¾—åˆ°æ€»æ‰‡åŒºæ•° */
+        fre_sect = fre_clust * fs1->csize;              /* å¾—åˆ°ç©ºé—²æ‰‡åŒºæ•° */
+#if FF_MAX_SS!=512  /* æ‰‡åŒºå¤§å°ä¸æ˜¯512å­—èŠ‚,åˆ™è½¬æ¢ä¸º512å­—èŠ‚ */
         tot_sect *= fs1->ssize / 512;
         fre_sect *= fs1->ssize / 512;
 #endif
-        *total = tot_sect >> 1;     /* µ¥Î»ÎªKB */
-        *free = fre_sect >> 1;      /* µ¥Î»ÎªKB */
+        *total = tot_sect >> 1;     /* å•ä½ä¸ºKB */
+        *free = fre_sect >> 1;      /* å•ä½ä¸ºKB */
     }
 	else
 	{
@@ -114,7 +115,7 @@ HAL_StatusTypeDef file_system_ReInit(void)
     DEBUG_LOG("File created successfully, start writing data...\n");
     
     /* write default settings */
-    const char default_setting_file[] = "wifi_name:no_name\nwifi_password:no_password\ncity_name:beijing";
+    const char default_setting_file[] = "wifi_name:no_name\nwifi_password:no_password\ncity_name:beijing\nvolume:2\nlumen:2\nlight_mode:0\ncountdown:2";
     res = f_write(file, default_setting_file, strlen(default_setting_file), &bytes_written);
     if(res != FR_OK)
     {
@@ -215,7 +216,7 @@ FRESULT Lime_file_copy(const char* src_path, const char* dst_path)
 	buf = cpyBuf;
 #endif
 
-    // ´ò¿ªÔ´ÎÄ¼þ
+    // æ‰“å¼€æºæ–‡ä»¶
     res = f_open(src_file, src_path, FA_READ);
     if (res != FR_OK) 
 		{
@@ -223,7 +224,7 @@ FRESULT Lime_file_copy(const char* src_path, const char* dst_path)
 			return res;
 		}
 
-    // ´´½¨[Ä¿±ê]ÎÄ¼þ
+    // åˆ›å»º[ç›®æ ‡]æ–‡ä»¶
     res = f_open(dst_file, dst_path, FA_CREATE_ALWAYS | FA_WRITE);
     if (res != FR_OK) 
 		{
@@ -232,14 +233,14 @@ FRESULT Lime_file_copy(const char* src_path, const char* dst_path)
         return res;
     }
 
-    // Öð¿é¶ÁÈ¡Ô´ÎÄ¼þ²¢Ð´Èë[Ä¿±ê]ÎÄ¼þ
+    // é€å—è¯»å–æºæ–‡ä»¶å¹¶å†™å…¥[ç›®æ ‡]æ–‡ä»¶
     while ((f_read(src_file, buf, LIME_COPY_BUF_SIZE, &br) == FR_OK) && (br > 0)) 
 		{
         res = f_write(dst_file, buf, br, &bw);
         if (res != FR_OK || bw < br) break;
     }
 
-    // ¹Ø±ÕÎÄ¼þ
+    // å…³é—­æ–‡ä»¶
     f_close(src_file);
     f_close(dst_file);
 
@@ -304,10 +305,10 @@ FRESULT Lime_file_path_copy(const char* src_path, const char* dst_path)
 	res = f_opendir(dir, src_path);
 	if (res == FR_OK) 
 	{
-		// ¶ÁÈ¡Ä¿Â¼ÖÐµÄÃ¿¸öÌõÄ¿
+		// è¯»å–ç›®å½•ä¸­çš„æ¯ä¸ªæ¡ç›®
 		while ((res = f_readdir(dir, fno)) == FR_OK && fno->fname[0]) 
 		{
-			// Èç¹ûÊÇÎÄ¼þ»òÎÄ¼þ¼Ð£¬Ôò´òÓ¡Ãû³Æ
+			// å¦‚æžœæ˜¯æ–‡ä»¶æˆ–æ–‡ä»¶å¤¹ï¼Œåˆ™æ‰“å°åç§°
 			if (fno->fattrib & AM_DIR)
 			{
 				DEBUG_LOG("DIR: %s, no need to copy\n", fno->fname);
@@ -402,7 +403,7 @@ FRESULT Lime_file_system_mkfs(const char *root_path)
 	static char mkfsBuffer[4096];
 #endif
 	
-	res = f_mkfs(root_path, 0, mkfsBuffer, FF_MAX_SS);  // ¸ñÊ½»¯Îª FAT32 ÎÄ¼þÏµÍ³
+	res = f_mkfs(root_path, 0, mkfsBuffer, FF_MAX_SS);  // æ ¼å¼åŒ–ä¸º FAT32 æ–‡ä»¶ç³»ç»Ÿ
 	if (res != FR_OK) 
 	{
 		DEBUG_LOG("File system creation failed with error code: %d\n", res);
@@ -437,10 +438,10 @@ FRESULT Lime_file_path_clean(const char *dst_path)
 	res = f_opendir(dir, dst_path);
 	if (res == FR_OK) 
 	{
-		// ¶ÁÈ¡Ä¿Â¼ÖÐµÄÃ¿¸öÌõÄ¿
+		// è¯»å–ç›®å½•ä¸­çš„æ¯ä¸ªæ¡ç›®
 		while ((res = f_readdir(dir, fno)) == FR_OK && fno->fname[0]) 
 		{
-			// Èç¹ûÊÇÎÄ¼þ»òÎÄ¼þ¼Ð£¬Ôò´òÓ¡Ãû³Æ
+			// å¦‚æžœæ˜¯æ–‡ä»¶æˆ–æ–‡ä»¶å¤¹ï¼Œåˆ™æ‰“å°åç§°
 			if (fno->fattrib & AM_DIR)
 			{
 				DEBUG_LOG("DIR: %s, no need to del\n", fno->fname);
@@ -492,10 +493,10 @@ FRESULT Lime_file_system_get_folder_size(const char *dst_path, float* size_kB)
 	res = f_opendir(dir, dst_path);
 	if (res == FR_OK)
 	{
-		// ¶ÁÈ¡Ä¿Â¼ÖÐµÄÃ¿¸öÌõÄ¿
+		// è¯»å–ç›®å½•ä¸­çš„æ¯ä¸ªæ¡ç›®
 		while ((res = f_readdir(dir, fno)) == FR_OK && fno->fname[0]) 
 		{
-			// Èç¹ûÊÇÎÄ¼þ»òÎÄ¼þ¼Ð£¬Ôò´òÓ¡Ãû³Æ
+			// å¦‚æžœæ˜¯æ–‡ä»¶æˆ–æ–‡ä»¶å¤¹ï¼Œåˆ™æ‰“å°åç§°
 			if (fno->fattrib & AM_DIR)
 			{
 				DEBUG_LOG("DIR: %s, no need to scan\n", fno->fname);
@@ -560,7 +561,13 @@ HAL_StatusTypeDef file_system_read_setting_file(setting_file_info_t *info)
 		DEBUG_LOG("input is NULL\n");
 		return HAL_ERROR;
 	}
-	
+
+	/* å¯é€‰é»˜è®¤é…ç½®å…ˆç½® 0xFF å“¨å…µï¼Œè¡¨ç¤º setting.txt ä¸­æœªé…ç½®ï¼Œæ²¿ç”¨ä»£ç é»˜è®¤å€¼ */
+	info->default_volume = 0xFF;
+	info->default_lumen = 0xFF;
+	info->default_light_mode = 0xFF;
+	info->default_countdown = 0xFF;
+
 #define LINE_SIZE 256
 	
 #if LIME_FATFS_DYNAMIC_MEM_MELLOC
@@ -588,35 +595,35 @@ HAL_StatusTypeDef file_system_read_setting_file(setting_file_info_t *info)
 	memset(line, 0, LINE_SIZE);
 	memset(file, 0, sizeof(FIL));
 
-    /* ´ò¿ªÎÄ¼þ */
+    /* æ‰“å¼€æ–‡ä»¶ */
     res = f_open(file, GLOBAL_SETTING_FILE_PATH, FA_READ);
     if (res != FR_OK)
     {
         goto end;
     }
     
-    /* ÖðÐÐ¶ÁÈ¡ÎÄ¼þ */
+    /* é€è¡Œè¯»å–æ–‡ä»¶ */
     while (f_gets(line, LINE_SIZE, file) != NULL)
     {
         char *colon_pos = strchr(line, ':');
         if (colon_pos == NULL)
         {
-			/* Ìø¹ýÎÞÐ§ÐÐ */
+			/* è·³è¿‡æ— æ•ˆè¡Œ */
             continue;  
         }
         
-		/* ·Ö¸î¼üÖµ */
+		/* åˆ†å‰²é”®å€¼ */
         *colon_pos = '\0';  
         char *key = line;
         char *value = colon_pos + 1;
         
-        /* È¥³ývalueÄ©Î²µÄ»»ÐÐ·û */
+        /* åŽ»é™¤valueæœ«å°¾çš„æ¢è¡Œç¬¦ */
         char *newline = strchr(value, '\n');
         if (newline) *newline = '\0';
         newline = strchr(value, '\r');
         if (newline) *newline = '\0';
         
-        /* È¥³ývalueÇ°ºóµÄ¿Õ¸ñ */
+        /* åŽ»é™¤valueå‰åŽçš„ç©ºæ ¼ */
         while (*value == ' ') value++;
         char *end = value + strlen(value) - 1;
         while (end > value && *end == ' ')
@@ -625,7 +632,7 @@ HAL_StatusTypeDef file_system_read_setting_file(setting_file_info_t *info)
             end--;
         }
         
-        /* ¸ù¾Ýkey¸´ÖÆµ½¶ÔÓ¦µÄ×Ö¶Î */
+        /* æ ¹æ®keyå¤åˆ¶åˆ°å¯¹åº”çš„å­—æ®µ */
         if (strcmp(key, "wifi_name") == 0)
         {
             strncpy(info->wifi_name, value, sizeof(info->wifi_name) - 1);
@@ -638,6 +645,22 @@ HAL_StatusTypeDef file_system_read_setting_file(setting_file_info_t *info)
         {
             strncpy(info->city_name, value, sizeof(info->city_name) - 1);
         }
+        else if (strcmp(key, "volume") == 0)
+        {
+            info->default_volume = (uint8_t)atoi(value);
+        }
+        else if (strcmp(key, "lumen") == 0)
+        {
+            info->default_lumen = (uint8_t)atoi(value);
+        }
+        else if (strcmp(key, "light_mode") == 0)
+        {
+            info->default_light_mode = (uint8_t)atoi(value);
+        }
+        else if (strcmp(key, "countdown") == 0)
+        {
+            info->default_countdown = (uint8_t)atoi(value);
+        }
     }
     
     f_close(file);
@@ -648,7 +671,7 @@ end:
 	LIME_FATFS_FREE(file);
 #endif
     
-    /* ÑéÖ¤±ØÒª×Ö¶ÎÊÇ·ñ¶¼ÒÑ¶ÁÈ¡ */
+    /* éªŒè¯å¿…è¦å­—æ®µæ˜¯å¦éƒ½å·²è¯»å– */
     if (info->wifi_name[0] && info->wifi_password[0] && info->city_name[0])
     {
         return HAL_OK;

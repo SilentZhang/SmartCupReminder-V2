@@ -48,6 +48,12 @@ typedef struct
 	char wifi_name[64];
 	char wifi_password[64];
 	char city_name[64];
+
+	/* 以下为可选默认配置，0xFF 表示 setting.txt 中未配置，沿用代码默认值 */
+	uint8_t default_volume;		/* 0:off, 1:low, 2:mid, 3:high */
+	uint8_t default_lumen;		/* 0:off, 1:low, 2:mid, 3:high */
+	uint8_t default_light_mode;	/* 0:虹, 1:烛, 2:星, 3:白 */
+	uint8_t default_countdown;	/* 倒计时档位 1~6 */
 }setting_file_info_t;
 
 HAL_StatusTypeDef file_system_read_setting_file(setting_file_info_t *info);

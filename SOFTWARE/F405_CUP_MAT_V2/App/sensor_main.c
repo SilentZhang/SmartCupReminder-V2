@@ -206,7 +206,18 @@ static void read_sync_setting_info(void)
 	DEBUG_LOG("city_name:%s\n", info->city_name);
 	esp8266_set_wifi_info(info->wifi_name, info->wifi_password);
 	esp8266_set_position(info->city_name);
-	
+
+	/* 应用 setting.txt 中的可选默认配置（0xFF 表示未配置，沿用代码默认值） */
+	LimeHal_Info_t *hal_info = LimeHAL_GetInfoPin();
+	if(info->default_volume != 0xFF && info->default_volume <= 3)
+		hal_info->settingInfo.volume = info->default_volume;
+	if(info->default_lumen != 0xFF && info->default_lumen <= 3)
+		hal_info->settingInfo.lumen = info->default_lumen;
+	if(info->default_light_mode != 0xFF && info->default_light_mode <= 3)
+		hal_info->settingInfo.lightMode = info->default_light_mode;
+	if(info->default_countdown != 0xFF && info->default_countdown >= 1 && info->default_countdown <= 6)
+		hal_info->settingInfo.countDownTimeIndex = info->default_countdown;
+
 	/* free buffer */
 	vPortFree(info);
 	
